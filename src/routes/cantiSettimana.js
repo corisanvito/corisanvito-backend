@@ -116,7 +116,6 @@ router.post('/', auth, roles('admin', 'direttore', 'responsabile'), async (req, 
 // DELETE /canti-settimana/:id — elimina (solo admin)
 router.delete('/:id', auth, roles('admin', 'direttore', 'responsabile'), async (req, res) => {
     try {
-        // Prima di eliminare, controlla se il canto esiste e se l'utente può gestirlo
         const canto = await CantoSettimana.findById(req.params.id);
         if (!canto) return res.status(404).json({ message: 'Canto non trovato' });
 
@@ -127,7 +126,10 @@ router.delete('/:id', auth, roles('admin', 'direttore', 'responsabile'), async (
             }
         }
 
-        await CantoSettimana.findByIdAndDelete(req.params.id);
+        // Soft delete: non cancelliamo più, segniamo come non attivo
+        canto.attivo = false;
+        await canto.save();
+
         res.json({ message: 'Canto rimosso' });
     } catch (err) {
         res.status(500).json({ message: 'Errore del server' });
@@ -141,7 +143,13 @@ router.delete('/coro/:coroId/tipo/:tipo', auth, roles('admin', 'direttore', 'res
         if (!coriIds.includes(req.params.coroId)) {
             return res.status(403).json({ message: 'Non puoi gestire questo coro' });
         }
-        await CantoSettimana.deleteMany({ coro: req.params.coroId, tipo: req.params.tipo });
+
+        // Soft delete: non cancelliamo più, segniamo tutti come non attivi
+        await CantoSettimana.updateMany(
+            { coro: req.params.coroId, tipo: req.params.tipo },
+            { $set: { attivo: false } }
+        );
+
         res.json({ message: 'Sezione svuotata' });
     } catch (err) {
         res.status(500).json({ message: 'Errore del server' });
