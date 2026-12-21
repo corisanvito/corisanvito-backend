@@ -4,6 +4,81 @@ const CantoSettimana = require('../models/CantiSettimana');
 const auth = require('../middleware/auth');
 const roles = require('../middleware/roles');
 
+// Ordine liturgico usato per riordinare i canti di ogni scaletta
+const ORDINE_INDICAZIONI = [
+    'Ingresso',
+    'Aspersione',
+    'Battesimo',
+    'Atto penitenziale',
+    'Kyrie',
+    'Gloria',
+    'Salmo',
+    'Acclamazione al Vangelo',
+    'Professione di fede',
+    'Offertorio',
+    'Santo',
+    'Agnello di Dio',
+    'Comunione',
+    'Congedo'
+];
+
+function ordinePosizione(indicazione) {
+    const i = ORDINE_INDICAZIONI.indexOf(indicazione);
+    return i === -1 ? ORDINE_INDICAZIONI.length : i;
+}
+
+// GET /canti-settimana/storico/:coroId — pubblico, storico delle scalette raggruppate per domenica
+// Query opzionali: ?da=YYYY-MM-DD&a=YYYY-MM-DD&limit=50
+router.get('/storico/:coroId', async (req, res) => {
+    try {
+        const filtro = {
+            coro: req.params.coroId,
+            tipo: 'domenica',
+            attivo: true,
+            dataDomenica: { $ne: null }
+        };
+
+        if (req.query.da || req.query.a) {
+            filtro.dataDomenica = { ...filtro.dataDomenica };
+            if (req.query.da) filtro.dataDomenica.$gte = new Date(req.query.da);
+            if (req.query.a) filtro.dataDomenica.$lte = new Date(req.query.a);
+        }
+
+        const canti = await CantoSettimana
+            .find(filtro)
+            .sort({ dataDomenica: -1, createdAt: 1 });
+
+        const gruppi = new Map();
+        for (const c of canti) {
+            const chiave = c.dataDomenica.toISOString();
+            if (!gruppi.has(chiave)) {
+                gruppi.set(chiave, { dataDomenica: c.dataDomenica, canti: [] });
+            }
+            gruppi.get(chiave).canti.push({
+                _id: c._id,
+                titolo: c.titolo,
+                link: c.link,
+                indicazione: c.indicazione
+            });
+        }
+
+        let storico = [...gruppi.values()];
+        storico.forEach(scaletta => {
+            scaletta.canti.sort((a, b) => ordinePosizione(a.indicazione) - ordinePosizione(b.indicazione));
+        });
+
+        const limit = parseInt(req.query.limit, 10);
+        if (Number.isFinite(limit) && limit > 0) {
+            storico = storico.slice(0, limit);
+        }
+
+        res.json(storico);
+    } catch (err) {
+        console.error('Errore storico scalette:', err);
+        res.status(500).json({ message: 'Errore del server' });
+    }
+});
+
 // GET /canti-settimana/:coroId — pubblico, usato dalla homepage
 router.get('/:coroId', async (req, res) => {
     try {
