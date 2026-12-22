@@ -85,7 +85,7 @@ router.get('/:coroId', async (req, res) => {
         const canti = await CantoSettimana.find({
             coro: req.params.coroId,
             attivo: true
-        }).sort({ tipo: 1, createdAt: 1 });
+        }).sort({ tipo: 1, dataDomenica: 1, ordine: 1, createdAt: 1 });
         res.json(canti);
     } catch (err) {
         res.status(500).json({ message: 'Errore del server' });
@@ -105,9 +105,95 @@ router.post('/', auth, roles('admin', 'direttore', 'responsabile'), async (req, 
             }
         }
 
-        const canto = new CantoSettimana({ coro, tipo, titolo, link, indicazione, tempoForte, dataDomenica });
+        // Per i canti della domenica, il nuovo canto va in fondo alla scaletta
+        // di quella specifica data (l'ordine poi è modificabile a mano con
+        // PUT /:id/sposta). Per gli altri tipi l'ordine non è usato.
+        let ordine = 0;
+        if (tipo === 'domenica' && dataDomenica) {
+            const ultimo = await CantoSettimana
+                .findOne({ coro, tipo: 'domenica', dataDomenica: new Date(dataDomenica), attivo: true })
+                .sort({ ordine: -1 });
+            ordine = ultimo ? (ultimo.ordine || 0) + 1 : 0;
+        }
+
+        const canto = new CantoSettimana({ coro, tipo, titolo, link, indicazione, tempoForte, dataDomenica, ordine });
         await canto.save();
         res.status(201).json(canto);
+    } catch (err) {
+        res.status(500).json({ message: 'Errore del server' });
+    }
+});
+
+// PUT /canti-settimana/:id — modifica un canto esistente (solo admin)
+// Usato per correggere data, titolo, indicazione, ecc. senza doverlo ricreare.
+router.put('/:id', auth, roles('admin', 'direttore', 'responsabile'), async (req, res) => {
+    try {
+        const canto = await CantoSettimana.findById(req.params.id);
+        if (!canto) return res.status(404).json({ message: 'Canto non trovato' });
+
+        if (req.utente.ruolo !== 'admin') {
+            const coriIds = req.utente.cori.map(c => c._id.toString());
+            if (!coriIds.includes(canto.coro.toString())) {
+                return res.status(403).json({ message: 'Non puoi gestire questo coro' });
+            }
+        }
+
+        const campiModificabili = ['titolo', 'link', 'indicazione', 'tempoForte', 'dataDomenica'];
+        for (const campo of campiModificabili) {
+            if (req.body[campo] !== undefined) {
+                canto[campo] = req.body[campo];
+            }
+        }
+
+        await canto.save();
+        res.json(canto);
+    } catch (err) {
+        res.status(500).json({ message: 'Errore del server' });
+    }
+});
+
+// PUT /canti-settimana/:id/sposta — sposta un canto della domenica su/giù
+// nella scaletta della sua data (solo admin). Body: { direzione: 'su' | 'giu' }
+router.put('/:id/sposta', auth, roles('admin', 'direttore', 'responsabile'), async (req, res) => {
+    try {
+        const { direzione } = req.body;
+        if (direzione !== 'su' && direzione !== 'giu') {
+            return res.status(400).json({ message: 'Direzione non valida' });
+        }
+
+        const canto = await CantoSettimana.findById(req.params.id);
+        if (!canto) return res.status(404).json({ message: 'Canto non trovato' });
+
+        if (req.utente.ruolo !== 'admin') {
+            const coriIds = req.utente.cori.map(c => c._id.toString());
+            if (!coriIds.includes(canto.coro.toString())) {
+                return res.status(403).json({ message: 'Non puoi gestire questo coro' });
+            }
+        }
+
+        const scaletta = await CantoSettimana.find({
+            coro: canto.coro,
+            tipo: 'domenica',
+            dataDomenica: canto.dataDomenica,
+            attivo: true
+        }).sort({ ordine: 1, createdAt: 1 });
+
+        const pos = scaletta.findIndex(c => c._id.equals(canto._id));
+        const posVicino = direzione === 'su' ? pos - 1 : pos + 1;
+
+        if (pos === -1 || posVicino < 0 || posVicino >= scaletta.length) {
+            return res.json(canto); // già in cima o in fondo: nessuna modifica
+        }
+
+        const vicino = scaletta[posVicino];
+        const ordineTemp = canto.ordine;
+        canto.ordine = vicino.ordine;
+        vicino.ordine = ordineTemp;
+
+        await canto.save();
+        await vicino.save();
+
+        res.json({ message: 'Ordine aggiornato' });
     } catch (err) {
         res.status(500).json({ message: 'Errore del server' });
     }
