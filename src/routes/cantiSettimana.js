@@ -95,7 +95,7 @@ router.get('/:coroId', async (req, res) => {
 // POST /canti-settimana — crea (solo admin)
 router.post('/', auth, roles('admin', 'direttore', 'responsabile'), async (req, res) => {
     try {
-        const { coro, tipo, titolo, link, indicazione, tempoForte, dataDomenica } = req.body;
+        const { coro, tipo, titolo, link, indicazione, tempoForte, dataDomenica, nome } = req.body;
 
         // Se non è admin, verifica che il coro sia tra i suoi
         if (req.utente.ruolo !== 'admin') {
@@ -116,7 +116,7 @@ router.post('/', auth, roles('admin', 'direttore', 'responsabile'), async (req, 
             ordine = ultimo ? (ultimo.ordine || 0) + 1 : 0;
         }
 
-        const canto = new CantoSettimana({ coro, tipo, titolo, link, indicazione, tempoForte, dataDomenica, ordine });
+        const canto = new CantoSettimana({ coro, tipo, titolo, link, indicazione, tempoForte, dataDomenica, nome, ordine });
         await canto.save();
         res.status(201).json(canto);
     } catch (err) {
@@ -138,7 +138,7 @@ router.put('/:id', auth, roles('admin', 'direttore', 'responsabile'), async (req
             }
         }
 
-        const campiModificabili = ['titolo', 'link', 'indicazione', 'tempoForte', 'dataDomenica'];
+        const campiModificabili = ['titolo', 'link', 'indicazione', 'tempoForte', 'dataDomenica', 'nome'];
         for (const campo of campiModificabili) {
             if (req.body[campo] !== undefined) {
                 canto[campo] = req.body[campo];
