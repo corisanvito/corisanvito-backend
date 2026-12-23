@@ -12,6 +12,7 @@ const cantoSettimanaSchema = new mongoose.Schema({
     indicazione: { type: String }, // es. "Ingresso", "Offertorio" — solo per domenica
     tempoForte: { type: String }, // es. "Avvento" — solo per tempo_forte
     dataDomenica: { type: Date }, // solo per tipo "domenica"
+    nome: { type: String, default: '' }, // nome della domenica, es. "Natale", "Pasqua" — solo per tipo "domenica"
     attivo: { type: Boolean, default: true },
     createdAt: { type: Date, default: Date.now }
 });
